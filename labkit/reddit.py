@@ -24,6 +24,7 @@ import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
+from typing import Any, Callable
 from urllib.parse import urljoin, urlparse
 
 import httpx
@@ -700,3 +701,185 @@ def read_page_via_chrome(url: str, *, client: httpx.Client | None = None,
 def read_post_via_chrome(url: str, comments: int = 8, *, client: httpx.Client | None = None) -> Post:
     """``fetch_post`` through his Chrome: ``url`` as its old.reddit page, parsed exactly, no model."""
     return parse_post_page(read_page_via_chrome(_old_reddit_url(url), client=client), comments)
+
+
+# ── Listings and a user's comments through his Chrome (2026-12-18) ───────────
+# The same refusal hit every feed listing (lab-assistant's reddit_feed and its comment drafts,
+# read_reddit_listing): ``fetch_listing`` and ``fetch_user_comments`` read the old.reddit page in
+# his Chrome first, exactly like ``fetch_post``, and the RSS feeds only when Chrome can't.
+
+class _ThingsPage(HTMLParser):
+    """The rows of an old.reddit listing page, posts (``kind="link"``) or a user's comments
+    (``kind="comment"``): each row's data-* attributes, its title link's text, its first
+    ``<time datetime>`` and its first md body. Ads (class or data-promoted) are left out."""
+
+    FIELDS = ("fullname", "subreddit", "author", "permalink", "timestamp", "url")
+
+    def __init__(self, kind: str):
+        super().__init__(convert_charrefs=False)
+        self.kind = kind
+        self.rows: list[dict] = []
+        self.listing = False                     # the page has old.reddit's #siteTable
+        self._row: dict | None = None
+        self._depth = 0
+        self._row_depth = 0
+        self._in_title = False
+        self._md = 0
+        self._buf: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        cls = (a.get("class") or "").split()
+        if (a.get("id") or "").startswith("siteTable"):
+            self.listing = True
+        if self._md:
+            self._buf.append(self.get_starttag_text() or "")
+        row = self._row
+        if row is not None and not self._md:
+            if tag == "a" and "title" in cls and not row["title"]:
+                self._in_title = True
+            elif tag == "time" and not row["time"]:
+                row["time"] = a.get("datetime") or ""
+        if tag != "div":
+            return
+        self._depth += 1
+        if row is None and "thing" in cls and a.get("data-type") == self.kind:
+            if "promoted" in cls or a.get("data-promoted") == "true":
+                return
+            self._row = {k: a.get(f"data-{k}") or "" for k in self.FIELDS}
+            self._row.update(title="", time="", body="")
+            self._row_depth = self._depth
+        elif row is not None and "md" in cls and not self._md and not row["body"]:
+            self._md, self._buf = self._depth, []
+
+    def handle_startendtag(self, tag, attrs):
+        if self._md:
+            self._buf.append(self.get_starttag_text() or "")
+
+    def handle_data(self, data):
+        if self._in_title and self._row is not None:
+            self._row["title"] += data
+        if self._md:
+            self._buf.append(data)
+
+    def handle_entityref(self, name):
+        self.handle_data(f"&{name};")
+
+    def handle_charref(self, name):
+        self.handle_data(f"&#{name};")
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self._in_title:
+            self._in_title = False
+        if self._md and not (tag == "div" and self._depth == self._md):
+            self._buf.append(f"</{tag}>")
+        if tag != "div":
+            return
+        if self._md and self._depth == self._md:
+            self._row["body"] = '<div class="md">' + "".join(self._buf) + "</div>"
+            self._md = 0
+        if self._row is not None and self._depth == self._row_depth:
+            self.rows.append(self._row)
+            self._row = None
+        self._depth -= 1
+
+
+def _things(page_html: str, kind: str) -> list[dict]:
+    p = _ThingsPage(kind)
+    p.feed(page_html)
+    p.close()
+    if not p.rows and not p.listing:
+        raise PostUnreadable("the page has no Reddit listing on it (a login or error page?)")
+    return p.rows
+
+
+def _ms_iso(ms: str) -> str:
+    try:
+        return dt.datetime.fromtimestamp(int(ms) / 1000, dt.timezone.utc).isoformat()
+    except ValueError:
+        return ""
+
+
+def parse_listing_page(page_html: str) -> list[Post]:
+    """An old.reddit listing page (a subreddit, ``r/A+B`` or a multireddit) as ``Post``s, like
+    ``parse_listing`` gives for the feed but without bodies (the page does not carry them).
+    An empty listing is ``[]``; a page with no listing (login wall, error) is ``PostUnreadable``."""
+    posts = []
+    for rank, r in enumerate(_things(page_html, "link"), start=1):
+        if not r["fullname"].startswith("t3_") or not r["permalink"]:
+            continue
+        permalink = "https://www.reddit.com" + r["permalink"]
+        target = ("https://www.reddit.com" + r["url"]) if r["url"].startswith("/") else r["url"]
+        kind, link_url = _kind(target, permalink)
+        posts.append(Post(id=r["fullname"], rank=rank, subreddit=r["subreddit"],
+                          title=" ".join(html.unescape(r["title"]).split()), author=r["author"],
+                          permalink=permalink, kind=kind, link_url=link_url, selftext="",
+                          published=_ms_iso(r["timestamp"])))
+    return posts
+
+
+def parse_user_comments_page(page_html: str) -> list[UserComment]:
+    """An old.reddit ``/user/<name>/comments/`` page as ``UserComment``s, like ``parse_user_comments``."""
+    out = []
+    for r in _things(page_html, "comment"):
+        if not r["permalink"]:
+            continue
+        text = _parse_content(r["body"])[0] if r["body"] else ""
+        out.append(UserComment(subreddit=r["subreddit"], post_title=" ".join(html.unescape(r["title"]).split()),
+                               text=text, permalink="https://www.reddit.com" + r["permalink"],
+                               published=r["time"]))
+    return out
+
+
+def listing_page_url(source: dict, sort: str = "hot", timeframe: str = "week", limit: int = 25) -> str:
+    """The old.reddit page of a feed: ``RedditRSS.listing_url`` without ``.rss``."""
+    path, _, query = RedditRSS.listing_url(source, sort, timeframe, limit).partition("?")
+    return OLD_REDDIT + path.removesuffix(".rss") + (f"?{query}" if query else "")
+
+
+def _user_name(user: str) -> str:
+    name = user.strip().removeprefix("/").removeprefix("u/").removeprefix("user/").strip("/")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{3,20}", name):
+        raise ValueError(f"not a Reddit user name: {user!r}")
+    return name
+
+
+def _chrome_then_feeds(what: str, browser: bool, chrome: Callable[[], Any], feeds: Callable[[], Any]):
+    """``chrome()`` first (unless off), ``feeds()`` when it fails; a feed refusal says why Chrome failed."""
+    chrome_why: RedditError | None = None
+    if browser and LAB_BROWSER_MCP not in ("", "0"):
+        try:
+            return chrome()
+        except RedditError as why:
+            chrome_why = why
+            log.info("reddit: Chrome could not read %s (%s); trying the feeds", what, why)
+    try:
+        return feeds()
+    except RedditBlocked as blocked:
+        if chrome_why is not None:
+            blocked.args = (f"{blocked.args[0]}; his Chrome could not read it either: {chrome_why}",)
+        raise
+
+
+def fetch_listing(source: dict, *, user_agent: str, sort: str = "hot", timeframe: str = "week",
+                  limit: int = 25, client: httpx.Client | None = None, browser: bool = True,
+                  rss: "RedditRSS | None" = None) -> list[Post]:
+    """A feed's posts (``source`` as ``source_of`` gives it): his Chrome first, as ``fetch_post``
+    does, then ``RedditRSS.listing``. ``browser=False`` or ``LAB_BROWSER_MCP=0`` skips Chrome."""
+    url = listing_page_url(source, sort, timeframe, limit)           # validates sort and source
+    return _chrome_then_feeds(
+        url, browser,
+        lambda: parse_listing_page(read_page_via_chrome(url))[:limit],
+        lambda: (rss or RedditRSS(user_agent, client=client)).listing(source, sort, timeframe, limit))
+
+
+def fetch_user_comments(user: str, *, user_agent: str, limit: int = 25, client: httpx.Client | None = None,
+                        browser: bool = True, rss: "RedditRSS | None" = None) -> list[UserComment]:
+    """A user's latest public comments: his Chrome first, then ``RedditRSS.user_comments``."""
+    name = _user_name(user)
+    limit = max(1, min(int(limit), 100))
+    url = f"{OLD_REDDIT}/user/{name}/comments/?limit={limit}"
+    return _chrome_then_feeds(
+        url, browser,
+        lambda: parse_user_comments_page(read_page_via_chrome(url))[:limit],
+        lambda: (rss or RedditRSS(user_agent, client=client)).user_comments(name, limit))
