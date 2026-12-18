@@ -183,7 +183,9 @@ def read_listing(source: str, sort: str = "hot", limit: int = 15, *, rss: Reddit
     except (OSError, ValueError, KeyError):
         pass
     rss = rss or SharedPaceRSS(USER_AGENT, cache_dir / "last")
-    posts = rss.listing(src, sort=sort, limit=limit)[:limit]
+    # His Chrome first, the shared-paced feeds second (labkit.reddit.fetch_listing, 0.23.0).
+    from labkit.reddit import fetch_listing
+    posts = fetch_listing(src, user_agent=USER_AGENT, sort=sort, limit=limit, rss=rss)[:limit]
     name = (f"/user/{src['multi']['user']}/m/{src['multi']['name']}" if "multi" in src
             else "r/" + "+".join(src["subreddits"]))
     lines = [f"# {name} — {sort} ({len(posts)} posts)"]
