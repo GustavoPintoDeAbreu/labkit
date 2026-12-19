@@ -56,10 +56,18 @@ weren't blocks. They were HTTP 200 pages with a header and footer and no results
 | easyJet | Akamai, pages and data API | **nothing yet.** httpx 403; Patchright 403 even after a homepage warm-up; Evomi Scraper API (browser mode) ends in Access Denied; Camoufox reaches "Pick Flights", but `POST /funnel/api/query` (the fares) gets 403; Shard Browser (closed-source Chromium) is refused at the deeplink | 2026-10-16 |
 | AliExpress | browser-rendered product pages | search data in `_init_data_` JSON; product pages skipped | 2026-10-07 |
 | OLX Portugal | refuses plain clients | headed browser fetching only the served document (price-scout `OlxBrowser`); the data is `window.__PRERENDERED_STATE__` | 2026-10 |
+| PCComponentes (pccomponentes.pt) | 403: httpx and its search (`/buscar/?query=`) refused since 2026-10-21; since 2026-12-18 15:15 the category pages in the headed browser too (wall vendor not identified) | **nothing yet.** Headed Chromium on Xvfb through Evomi read the category pages (data in `window.__staticRouterHydrationData`) with one retry on a new session after the usual first-page 403 (price-scout `run.RETRY_BLOCKED`) from 2026-10-21 to 2026-12-18; since then 10 runs in a row get 403 | 2026-12-19 |
 
 Still untried on easyJet: a longer warm-up on one session, other exit countries,
 and a logged-in session. Shard Browser (ShardX, Linux x64 only) needs `unzip` and
 `--no-sandbox` in a container and takes SOCKS5 proxies (Evomi port 1002).
+
+Being climbed on PCComponentes (price-scout, 2026-12-19), one step at a time from
+the Pi through Evomi at a polite pace: a new proxy session on each retry plus a
+warm-up on the home page, then Patchright headed (`labkit[stealth]`), then capturing
+the category page's own data call (`capture=`). When that climb ends, replace
+"nothing yet" in the row above with the step that won (or add what failed, with
+bytes per read) and update the date.
 
 ## Adding a site
 
