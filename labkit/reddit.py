@@ -542,7 +542,12 @@ def fetch_post(url: str, *, user_agent: str, comments: int = 8,                 
 import os as _os                                                    # noqa: E402
 
 LAB_BROWSER_MCP = _os.environ.get("LAB_BROWSER_MCP", "http://127.0.0.1:8305/mcp")
-CHROME_TIMEOUT_S = 180
+# Off the PC (lab-notes on the Pi), LAB_BROWSER_MCP points at lab-browser's relay (lab-browser.relay:
+# Reddit-only read_page over the LAN), which wants its token in X-Relay-Token. The connect timeout is
+# short so a reader on the Pi gives up in seconds when the PC is off, and falls back to the feeds.
+LAB_BROWSER_MCP_TOKEN = _os.environ.get("LAB_BROWSER_MCP_TOKEN", "")
+CHROME_TIMEOUT_S = float(_os.environ.get("LAB_BROWSER_TIMEOUT_S") or 180)
+CHROME_CONNECT_S = 5.0
 OLD_REDDIT = "https://old.reddit.com"
 
 
@@ -679,10 +684,13 @@ def read_page_via_chrome(url: str, *, client: httpx.Client | None = None,
     body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
             "params": {"name": "read_page",
                        "arguments": {"url": url, "sites": ["reddit.com"], "html": True}}}
-    http = client or httpx.Client(timeout=timeout)
+    limits = httpx.Timeout(timeout, connect=min(CHROME_CONNECT_S, timeout))
+    headers = {"accept": "application/json, text/event-stream"}
+    if LAB_BROWSER_MCP_TOKEN:
+        headers["X-Relay-Token"] = LAB_BROWSER_MCP_TOKEN
+    http = client or httpx.Client(timeout=limits)
     try:
-        r = http.post(LAB_BROWSER_MCP, json=body, timeout=timeout,
-                      headers={"accept": "application/json, text/event-stream"})
+        r = http.post(LAB_BROWSER_MCP, json=body, timeout=limits, headers=headers)
         r.raise_for_status()
         result = (r.json().get("result") or {})
     except (httpx.HTTPError, ValueError) as e:
