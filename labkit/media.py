@@ -223,6 +223,8 @@ class _XArticle(HTMLParser):
         self.name_at = 0
         self.published = ""
         self.kinds: list[str] = []
+        self.boxes: list[list] = []      # open photo boxes [depth, has a video]: X wraps a video in one
+        self.video_at = 0                # depth of an open video player: a photo box in it is its poster
 
     def handle_starttag(self, tag, attrs):
         if self.done:
@@ -243,8 +245,17 @@ class _XArticle(HTMLParser):
             self.text_at = self.depth
         elif testid == "User-Name" and not self.name_at and not self.name:
             self.name_at = self.depth
-        elif testid in _X_MEDIA and _X_MEDIA[testid] not in self.kinds:
-            self.kinds.append(_X_MEDIA[testid])
+        elif testid in _X_MEDIA:
+            kind = _X_MEDIA[testid]
+            if kind == "photo":
+                self.boxes.append([self.depth, bool(self.video_at)])
+            else:
+                if kind == "video":
+                    self.video_at = self.video_at or self.depth
+                    for box in self.boxes:          # its poster image, not a photo
+                        box[1] = True
+                if kind not in self.kinds:
+                    self.kinds.append(kind)
         if tag == "time" and not self.published:
             self.published = (a.get("datetime") or "")[:10]
 
@@ -255,6 +266,12 @@ class _XArticle(HTMLParser):
             self.text_at = 0
         if self.depth == self.name_at:
             self.name_at = 0
+        if self.boxes and self.boxes[-1][0] == self.depth:
+            _, poster = self.boxes.pop()
+            if not poster and "photo" not in self.kinds:
+                self.kinds.append("photo")
+        if self.depth == self.video_at:
+            self.video_at = 0
         self.depth -= 1
         if not self.depth:
             self.done = True

@@ -217,7 +217,8 @@ X_PAGE = ('<html><body><nav><a>Página Inicial</a></nav><main>'
           '<a><time datetime="2026-12-19T21:04:00.000Z">19 dez</time></a></div></div>'
           '<div data-testid="tweetText" lang="en"><span>A man in a suit walks into </span><span>the rain</span>'
           '<img alt="🌧" src="e.png"></div>'
-          '<div data-testid="videoComponent"><video></video></div>'
+          '<div data-testid="tweetPhoto"><div data-testid="videoComponent"><video poster="p.jpg"></video></div></div>'
+          '<div data-testid="videoComponent"><div data-testid="tweetPhoto"><img alt="poster"></div><video></video></div>'
           '<div role="link"><div data-testid="tweetText"><span>the quoted post</span></div>'
           '<div data-testid="tweetPhoto"><img alt="Image" src="p.jpg"></div></div>'
           '</article>'
@@ -270,3 +271,11 @@ def test_x_deleted_post_is_not_looked_up_in_chrome():
         return httpx.Response(200, json={"__typename": "TweetTombstone"})
     assert post_preview("X", "https://x.com/a/status/9", _client(handler)) is None
     assert seen == ["cdn.syndication.twimg.com"]
+
+
+def test_x_video_poster_is_not_a_photo():
+    from labkit.media import parse_x_post
+    for video in ('<div data-testid="tweetPhoto"><div data-testid="videoComponent"><video></video></div></div>',
+                  '<div data-testid="videoPlayer"><div data-testid="tweetPhoto"><img alt="x"></div></div>'):
+        page = f'<article data-testid="tweet"><div data-testid="tweetText">clip</div>{video}</article>'
+        assert parse_x_post(page, "https://x.com/a/status/1").caption == "clip\n\n(attached: video)"
