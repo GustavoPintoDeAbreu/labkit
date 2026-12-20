@@ -58,3 +58,39 @@ def test_lab_yaml_topic_names_the_sites():
     matches = [line for line in lines if "docs/scraping-playbook.md" in line]
     assert len(matches) == 1
     assert "PCComponentes" in matches[0]
+
+
+def test_idealista_row_records_the_block():
+    rows = [row for row in _site_rows(PLAYBOOK.read_text()) if row[0] == "Idealista"]
+    assert len(rows) == 1
+    row = rows[0]
+    assert "2026-12-18 19:15" in row[1]
+    assert "DataDome" in row[1]
+    assert "nothing yet" in row[2]
+    assert "BROWSER_RETRY_PAUSE_S" in row[2]
+    assert "105 KB" in row[2]
+    assert "10 passes" in row[2]
+    assert row[3] == "2026-12-20"
+
+
+def _idealista_climb_note(text: str) -> str:
+    """The paragraph from 'Being climbed on Idealista' up to the next '## ' heading."""
+    start = text.index("Being climbed on Idealista")
+    end = text.index("\n## ", start)
+    return text[start:end]
+
+
+def test_idealista_climb_note_lists_the_rungs_in_order():
+    note = _idealista_climb_note(PLAYBOOK.read_text())
+    assert note.index("home page") < note.index("Patchright") < note.index("own data call")
+    assert "capture=" in note
+    assert "never arrived" in note
+    assert "Camoufox" in note
+    assert "four zones" in note
+
+
+def test_lab_yaml_scrape_summary_dates_idealista():
+    lines = (ROOT / "lab.yaml").read_text().splitlines()
+    matches = [line for line in lines if "id: labkit.scrape," in line]
+    assert len(matches) == 1
+    assert "until 2026-12-18" in matches[0]
