@@ -678,12 +678,17 @@ def parse_post_page(page_html: str, comments: int = 8) -> Post:
 
 
 def read_page_via_chrome(url: str, *, client: httpx.Client | None = None,
-                         timeout: float = CHROME_TIMEOUT_S) -> str:
-    """One reddit.com page's HTML, opened in his Chrome by lab-browser's ``read_page``.
+                         timeout: float = CHROME_TIMEOUT_S, sites: tuple[str, ...] = ("reddit.com",),
+                         wait_for: str = "") -> str:
+    """One page's HTML (reddit.com unless ``sites`` says otherwise), opened in his Chrome by
+    lab-browser's ``read_page``. ``wait_for``: a CSS selector lab-browser waits for before reading
+    (a page drawn by JavaScript, e.g. an X post: ``labkit.media``, 2026-12-20).
     Raises ``PostUnreadable`` when lab-browser does not answer or could not read it."""
+    arguments = {"url": url, "sites": list(sites), "html": True}
+    if wait_for:
+        arguments["wait_for"] = wait_for
     body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": {"name": "read_page",
-                       "arguments": {"url": url, "sites": ["reddit.com"], "html": True}}}
+            "params": {"name": "read_page", "arguments": arguments}}
     limits = httpx.Timeout(timeout, connect=min(CHROME_CONNECT_S, timeout))
     headers = {"accept": "application/json, text/event-stream"}
     if LAB_BROWSER_MCP_TOKEN:

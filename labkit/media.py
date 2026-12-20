@@ -13,7 +13,9 @@ cannot read (private, deleted, a login wall) raises MediaUnreadable. Everything 
 no ffmpeg, a long clip) becomes a warning on the returned Media.
 
 When yt-dlp cannot read a post, its caption is still taken from what the site gives anyone
-(``post_preview``): X's public embed data (a post with no video is text, a photo or a poll), TikTok's,
+(``post_preview``): X's public embed data (a post with no video is text, a photo or a poll) or,
+when X refuses that (403 for every post since 2026-12), the post read in his Chrome through
+lab-browser like Reddit's (``x_post_via_chrome``: he is logged in there), TikTok's,
 YouTube's and Vimeo's oEmbed, and the link preview Instagram and Facebook give link-preview
 crawlers (an age-restricted reel, a photo post). The Media then says so in its warnings, and
 MediaUnreadable is raised only when even that is empty (a deleted post, a made-up link).
@@ -29,6 +31,7 @@ import re
 import sys
 import tempfile
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Callable, Protocol
 
@@ -195,6 +198,114 @@ _IG_DESC = re.compile(r"^(?:[\d.,KMkm]+ likes?, [\d.,KMkm]+ comments? - )?(?P<au
                       r"(?P<date>[A-Z][a-z]+ \d{1,2}, \d{4}): [\"“](?P<caption>.*)[\"”]\.?\s*$", re.S)
 
 
+class _XGone(Exception):
+    """X's embed data says the post is deleted or withheld: no other reader will find it."""
+
+
+X_POST_SELECTOR = 'article[data-testid="tweet"]'
+_VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+_X_MEDIA = {"videoPlayer": "video", "videoComponent": "video", "tweetPhoto": "photo",
+            "card.wrapper": "link card", "cardPoll": "poll"}
+
+
+class _XArticle(HTMLParser):
+    """The first post (``article[data-testid="tweet"]``) of an X status page as his Chrome drew it:
+    the author line, the post's text (emoji are images: their alt), a quoted post's text, its first
+    ``<time datetime>`` and what is attached (video, photo, link card, poll). Nothing else is read."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.depth = 0                   # open tags inside the article; 0 = not in it (yet)
+        self.done = False
+        self.texts: list[list[str]] = []  # each tweetText block: the post's, then a quoted one's
+        self.text_at = 0                 # depth of the open tweetText block, 0 when none
+        self.name: list[str] = []
+        self.name_at = 0
+        self.published = ""
+        self.kinds: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if self.done:
+            return
+        a = dict(attrs)
+        testid = a.get("data-testid") or ""
+        if not self.depth:
+            if tag == "article" and testid == "tweet":
+                self.depth = 1
+            return
+        if tag in _VOID:
+            if tag == "img" and (self.text_at or self.name_at) and a.get("alt"):
+                (self.texts[-1] if self.text_at else self.name).append(a["alt"])
+            return
+        self.depth += 1
+        if testid == "tweetText" and not self.text_at:
+            self.texts.append([])
+            self.text_at = self.depth
+        elif testid == "User-Name" and not self.name_at and not self.name:
+            self.name_at = self.depth
+        elif testid in _X_MEDIA and _X_MEDIA[testid] not in self.kinds:
+            self.kinds.append(_X_MEDIA[testid])
+        if tag == "time" and not self.published:
+            self.published = (a.get("datetime") or "")[:10]
+
+    def handle_endtag(self, tag):
+        if self.done or not self.depth or tag in _VOID:
+            return
+        if self.depth == self.text_at:
+            self.text_at = 0
+        if self.depth == self.name_at:
+            self.name_at = 0
+        self.depth -= 1
+        if not self.depth:
+            self.done = True
+
+    def handle_data(self, data):
+        if self.text_at:
+            self.texts[-1].append(data)
+        elif self.name_at:
+            self.name.append(data)
+
+
+def x_post_url(url: str) -> str:
+    """https://x.com/<user>/status/<id>: an X link without /video/1, /photo/1, tracking or fragment."""
+    u = _parse(url)
+    parts = [p for p in u.path.split("/") if p]
+    if "status" not in parts or parts.index("status") + 1 >= len(parts):
+        return clean_url(url)
+    i = parts.index("status")
+    return f"https://x.com/{'/'.join(parts[:i + 2])}"
+
+
+def parse_x_post(html: str, url: str) -> Media | None:
+    """The first post on an X status page's HTML, or None when the page shows no post."""
+    page = _XArticle()
+    page.feed(html)
+    texts = [" ".join("".join(t).split()) for t in page.texts]
+    if not page.done and not page.depth:
+        return None
+    caption = texts[0] if texts else ""
+    if len(texts) > 1 and texts[1]:
+        caption += f"\n\n(quoting: {texts[1]})"
+    if page.kinds:
+        caption += f"\n\n(attached: {', '.join(page.kinds)})"
+    if not caption.strip():
+        return None
+    name = " ".join("".join(page.name).split())
+    author = name.split("@")[0].strip(" ·") or name
+    return Media(url=x_post_url(url), site="X", author=author, title="", caption=caption.strip(),
+                 published=page.published)
+
+
+def x_post_via_chrome(url: str, client: httpx.Client | None = None) -> Media | None:
+    """One X post read in his Chrome by lab-browser (he is logged in there), or None. Never raises."""
+    from labkit.reddit import read_page_via_chrome
+    try:
+        html = read_page_via_chrome(x_post_url(url), client=client, sites=("x.com",), wait_for=X_POST_SELECTOR)
+    except Exception:  # noqa: BLE001 - lab-browser down, Chrome closed, X refused: no preview
+        return None
+    return parse_x_post(html, url)
+
+
 def _x_post(url: str, http: httpx.Client) -> Media | None:
     parts = [p for p in _parse(url).path.split("/") if p]
     post_id = parts[parts.index("status") + 1] if "status" in parts and parts.index("status") + 1 < len(parts) else ""
@@ -204,7 +315,9 @@ def _x_post(url: str, http: httpx.Client) -> Media | None:
     if r.status_code != 200 or not r.headers.get("content-type", "").startswith("application/json"):
         return None
     data = r.json()
-    if data.get("__typename") == "TweetTombstone" or not (data.get("text") or "").strip():
+    if data.get("__typename") == "TweetTombstone":
+        raise _XGone(post_id)
+    if not (data.get("text") or "").strip():
         return None
     user = data.get("user") or {}
     kinds = sorted({str(m.get("type")) for m in data.get("mediaDetails") or [] if m.get("type")})
@@ -258,7 +371,10 @@ def post_preview(site: str, url: str, client: httpx.Client | None = None) -> Med
     target = watch_url(video_id(url)) if site == "YouTube" and video_id(url) else clean_url(url)
     try:
         if site == "X":
-            return _x_post(target, http)
+            try:
+                return _x_post(target, http) or x_post_via_chrome(target, http)
+            except _XGone:
+                return None
         if site in OEMBED:
             return _oembed(site, target, http)
         return _preview(site, target, http)
