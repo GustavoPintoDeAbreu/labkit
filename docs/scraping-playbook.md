@@ -51,7 +51,7 @@ weren't blocks. They were HTTP 200 pages with a header and footer and no results
 | Site | Wall | What works | Learned |
 |---|---|---|---|
 | KuantoKusta | Akamai | headed Chromium on Xvfb; httpx and headless are refused | 2026-10-07 |
-| Idealista | Cloudflare | Patchright headed, retried on a new session (some exits fail); httpx and Playwright are refused | 2026-10 |
+| Idealista | Cloudflare "Just a moment" to httpx and Playwright since 2026-10; since 2026-12-18 19:15 every search is refused to Patchright too ("blocked", wall vendor not identified: Cloudflare, or DataDome, whose tag the page loads from dd.idealista.pt) | **nothing yet.** Patchright headed Chromium on Xvfb through Evomi PT exits (`allow_hosts` www.idealista.pt, dd.idealista.pt, challenges.cloudflare.com; about 105 KB a page), a blocked zone retried on a new session after 20 s then 60 s (house-hunt `run.BROWSER_RETRY_PAUSE_S`) plus catch-up runs, read all four zones from 2026-10-11 to 2026-12-18; since then 10 passes in a row (2 catch-up runs among them) lose all 4 searches; the bytes of a refused read were not recorded | 2026-12-20 |
 | TAP (booking engine) | Angular app | Patchright + `capture="bfm/rest/booking/availability/search"` on the `booking.flytap.com/booking/flights/deeplink` URL, about 5 MB a read | 2026-10-15 |
 | easyJet | Akamai, pages and data API | **nothing yet.** httpx 403; Patchright 403 even after a homepage warm-up; Evomi Scraper API (browser mode) ends in Access Denied; Camoufox reaches "Pick Flights", but `POST /funnel/api/query` (the fares) gets 403; Shard Browser (closed-source Chromium) is refused at the deeplink | 2026-10-16 |
 | AliExpress | browser-rendered product pages | search data in `_init_data_` JSON; product pages skipped | 2026-10-07 |
@@ -68,6 +68,17 @@ warm-up on the home page, then Patchright headed (`labkit[stealth]`), then captu
 the category page's own data call (`capture=`). When that climb ends, replace
 "nothing yet" in the row above with the step that won (or add what failed, with
 bytes per read) and update the date.
+
+Being climbed on Idealista (house-hunt, 2026-12-20), one step at a time from the
+Pi through Evomi at the current polite pace: a fresh proxy session that loads the
+home page before the search, then Patchright with DataDome's own script hosts let
+through (`allow_hosts` lets only dd.idealista.pt through today), then capturing
+the search page's own data call (`capture=`). Idealista's official API is not a
+step: the key applied for on 2026-10-12 never arrived. A step wins only if it
+reads all four zones; if none does, Camoufox (step 4 of the ladder) is the next
+thing to add to labkit. When that climb ends, replace "nothing yet" in the
+Idealista row with the step that won (or add what each step returned, with bytes
+and seconds per read) and update the date.
 
 ## Adding a site
 
