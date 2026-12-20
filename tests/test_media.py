@@ -209,3 +209,73 @@ def test_instagram_login_page_is_none(monkeypatch):
     m = post_preview("Instagram", "https://www.instagram.com/p/x/", _client(
         lambda r: httpx.Response(200, html="<html><head><title>Instagram</title></head></html>")))
     assert m is None
+
+
+X_PAGE = ('<html><body><nav><a>Página Inicial</a></nav><main>'
+          '<article data-testid="tweet" role="article"><div><div data-testid="User-Name"><a><span>Yu Zhang</span>'
+          '<img alt="✅" src="v.png"></a><a><span>@yuzhang2582</span></a><span>·</span>'
+          '<a><time datetime="2026-12-19T21:04:00.000Z">19 dez</time></a></div></div>'
+          '<div data-testid="tweetText" lang="en"><span>A man in a suit walks into </span><span>the rain</span>'
+          '<img alt="🌧" src="e.png"></div>'
+          '<div data-testid="tweetPhoto"><div data-testid="videoComponent"><video poster="p.jpg"></video></div></div>'
+          '<div data-testid="videoComponent"><div data-testid="tweetPhoto"><img alt="poster"></div><video></video></div>'
+          '<div role="link"><div data-testid="tweetText"><span>the quoted post</span></div>'
+          '<div data-testid="tweetPhoto"><img alt="Image" src="p.jpg"></div></div>'
+          '</article>'
+          '<article data-testid="tweet"><div data-testid="tweetText"><span>a reply, not read</span></div></article>'
+          '</main></body></html>')
+
+
+def test_x_post_url_drops_video_suffix_and_tracking():
+    from labkit.media import x_post_url
+    assert x_post_url("https://x.com/yuzhang2582/status/2133892675971477606/video/1?s=19") == \
+        "https://x.com/yuzhang2582/status/2133892675971477606"
+    assert x_post_url("https://twitter.com/a/status/9/photo/2") == "https://x.com/a/status/9"
+
+
+def test_parse_x_post_reads_only_the_first_post():
+    from labkit.media import parse_x_post
+    m = parse_x_post(X_PAGE, "https://x.com/yuzhang2582/status/2133892675971477606/video/1?s=19")
+    assert (m.site, m.author, m.published) == ("X", "Yu Zhang✅", "2026-12-19")
+    assert m.caption.startswith("A man in a suit walks into the rain🌧")
+    assert "(quoting: the quoted post)" in m.caption and "(attached: video, photo)" in m.caption
+    assert "a reply" not in m.caption and "Página" not in m.caption
+    assert m.url == "https://x.com/yuzhang2582/status/2133892675971477606"
+    assert parse_x_post("<html><nav>Explorar</nav></html>", "https://x.com/a/status/1") is None
+
+
+def test_x_embed_refused_reads_the_post_in_his_chrome(monkeypatch):
+    # 2026-12-20: X's embed answers 403 for every post; the post is read in his Chrome like Reddit.
+    import json as _json
+    monkeypatch.setattr("labkit.reddit.LAB_BROWSER_MCP", "http://lab-browser.test/mcp")   # conftest turns it off
+    sent = []
+
+    def handler(request):
+        if request.url.host == "cdn.syndication.twimg.com":
+            return httpx.Response(403, json={"error": "Forbidden."})
+        sent.append(_json.loads(request.content))
+        return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": {"structuredContent": {"result": {
+            "status": "done", "url": "https://x.com/yuzhang2582/status/2133892675971477606", "text": X_PAGE}}}})
+    m = post_preview("X", "https://x.com/yuzhang2582/status/2133892675971477606/video/1?s=19", _client(handler))
+    args = sent[0]["params"]["arguments"]
+    assert args == {"url": "https://x.com/yuzhang2582/status/2133892675971477606", "sites": ["x.com"],
+                    "html": True, "wait_for": 'article[data-testid="tweet"]'}
+    assert m.author == "Yu Zhang✅" and "walks into the rain" in m.caption
+
+
+def test_x_deleted_post_is_not_looked_up_in_chrome():
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.host)
+        return httpx.Response(200, json={"__typename": "TweetTombstone"})
+    assert post_preview("X", "https://x.com/a/status/9", _client(handler)) is None
+    assert seen == ["cdn.syndication.twimg.com"]
+
+
+def test_x_video_poster_is_not_a_photo():
+    from labkit.media import parse_x_post
+    for video in ('<div data-testid="tweetPhoto"><div data-testid="videoComponent"><video></video></div></div>',
+                  '<div data-testid="videoPlayer"><div data-testid="tweetPhoto"><img alt="x"></div></div>'):
+        page = f'<article data-testid="tweet"><div data-testid="tweetText">clip</div>{video}</article>'
+        assert parse_x_post(page, "https://x.com/a/status/1").caption == "clip\n\n(attached: video)"
