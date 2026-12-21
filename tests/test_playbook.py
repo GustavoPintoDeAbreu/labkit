@@ -41,16 +41,32 @@ def test_pccomponentes_row_records_the_block():
     assert len(rows) == 1
     row = rows[0]
     assert "403" in row[1]
+    assert "2026-12-18 15:15" in row[1]
     assert "nothing yet" in row[2]
     assert "RETRY_BLOCKED" in row[2]
-    assert row[3] == "2026-12-19"
+    assert "WARM_UP" in row[2]
+    assert "2026-12-20 08:15" in row[2]
+    assert "20 passes" in row[2]
+    assert "probe_pcc" in row[2]
+    assert "not recorded" in row[2]
+    assert row[3] == "2026-12-21"
+
+
+def _pcc_climb_note(text: str) -> str:
+    """The paragraph from 'Being climbed on PCComponentes' up to the next blank line."""
+    start = text.index("Being climbed on PCComponentes")
+    end = text.index("\n\n", start)
+    return text[start:end]
 
 
 def test_playbook_note_lists_the_climb_in_order():
-    text = PLAYBOOK.read_text()
-    assert "Being climbed on PCComponentes" in text
-    tail = text[text.index("Being climbed on PCComponentes"):]
-    assert tail.index("warm-up on the home page") < tail.index("Patchright headed") < tail.index("own data call")
+    note = _pcc_climb_note(PLAYBOOK.read_text())
+    assert note.index("warm-up on the home page") < note.index("Patchright headed") \
+        < note.index("own data call") < note.index("ES exits") < note.index("Camoufox")
+    assert "still 403" in note
+    assert "capture=" in note
+    assert "bytes and seconds per read" in note
+    assert "2026-12-21" in note
 
 
 def test_lab_yaml_topic_names_the_sites():
