@@ -40,16 +40,26 @@ def test_pccomponentes_row_records_the_block():
     rows = [row for row in _site_rows(PLAYBOOK.read_text()) if row[0].startswith("PCComponentes")]
     assert len(rows) == 1
     row = rows[0]
+    # the wall: now identified
     assert "403" in row[1]
     assert "2026-12-18 15:15" in row[1]
+    assert "Cloudflare" in row[1]
+    assert "block_vendor" in row[1]
+    assert "4 runs in a row" in row[1]
+    assert "not identified" not in row[1]
+    # what works: still nothing, and where the climb stands
     assert "nothing yet" in row[2]
     assert "RETRY_BLOCKED" in row[2]
     assert "WARM_UP" in row[2]
     assert "2026-12-20 08:15" in row[2]
     assert "20 passes" in row[2]
-    assert "probe_pcc" in row[2]
+    assert "2026-12-22 10:15" in row[2]
+    assert "25 passes" in row[2]
+    assert "probe_pcc --rung 2,3 --country PT,ES" in row[2]
+    assert "PCComponentes climb, Dec 2026" in row[2]
     assert "not recorded" in row[2]
-    assert row[3] == "2026-12-21"
+    assert "skips Patchright" not in row[2]
+    assert row[3] == "2026-12-23"
 
 
 def _pcc_climb_note(text: str) -> str:
@@ -66,7 +76,10 @@ def test_playbook_note_lists_the_climb_in_order():
     assert "still 403" in note
     assert "capture=" in note
     assert "bytes and seconds per read" in note
-    assert "2026-12-21" in note
+    assert "The wall is Cloudflare" in note
+    assert "no step has won" in note
+    assert "has to gain first" not in note
+    assert "updated 2026-12-23" in note
 
 
 def test_lab_yaml_topic_names_the_sites():
