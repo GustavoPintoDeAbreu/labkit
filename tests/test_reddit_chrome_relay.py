@@ -6,13 +6,21 @@ from labkit import reddit
 from labkit.reddit import PostUnreadable, read_page_via_chrome
 
 DONE = {"result": {"structuredContent": {"result": {"status": "done", "text": "<html>ok</html>"}}}}
+DONE_MCP24 = {"result": {"structuredContent": {"status": "done", "url": "https://old.reddit.com/r/x/", "text": "<html>ok24</html>"}}}
 
 
-def client_seeing(seen):
+def client_seeing(seen, payload=DONE):
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
-        return httpx.Response(200, json=DONE)
+        return httpx.Response(200, json=payload)
     return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_read_page_unwraps_mcp24_flat_structured_content(monkeypatch):
+    monkeypatch.setattr(reddit, "LAB_BROWSER_MCP", "http://127.0.0.1:8305/mcp")
+    monkeypatch.setattr(reddit, "LAB_BROWSER_MCP_TOKEN", "")
+    seen = []
+    assert read_page_via_chrome("https://old.reddit.com/r/x/", client=client_seeing(seen, DONE_MCP24)) == "<html>ok24</html>"
 
 
 def test_the_relay_token_is_sent_when_set(monkeypatch):

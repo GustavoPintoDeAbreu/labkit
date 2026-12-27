@@ -74,6 +74,14 @@ def test_read_page_asks_lab_browser_for_reddit_only_html(monkeypatch):
         reddit.read_page_via_chrome("https://old.reddit.com/r/x/", client=_browser(status="failed", text=""))
 
 
+def test_read_page_accepts_mcp24_flat_structured_content(monkeypatch):
+    monkeypatch.setattr(reddit, "LAB_BROWSER_MCP", "http://lab-browser.test/mcp")
+    client = httpx.Client(transport=httpx.MockTransport(
+        lambda _r: httpx.Response(200, json={"result": {"structuredContent": {"status": "done", "text": PAGE}}})
+    ))
+    assert reddit.read_page_via_chrome("https://old.reddit.com/r/x/comments/abc123/?sort=top", client=client) == PAGE
+
+
 def test_old_reddit_urls():
     assert reddit._old_reddit_url("/r/x/comments/abc123/.rss") == "https://old.reddit.com/r/x/comments/abc123/?sort=top"
     assert reddit._old_reddit_url("https://www.reddit.com/r/x/comments/abc123/slug/") == \

@@ -254,8 +254,8 @@ def test_x_embed_refused_reads_the_post_in_his_chrome(monkeypatch):
         if request.url.host == "cdn.syndication.twimg.com":
             return httpx.Response(403, json={"error": "Forbidden."})
         sent.append(_json.loads(request.content))
-        return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": {"structuredContent": {"result": {
-            "status": "done", "url": "https://x.com/yuzhang2582/status/2133892675971477606", "text": X_PAGE}}}})
+        return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": {"structuredContent": {
+            "status": "done", "url": "https://x.com/yuzhang2582/status/2133892675971477606", "text": X_PAGE}}})
     m = post_preview("X", "https://x.com/yuzhang2582/status/2133892675971477606/video/1?s=19", _client(handler))
     args = sent[0]["params"]["arguments"]
     assert args == {"url": "https://x.com/yuzhang2582/status/2133892675971477606", "sites": ["x.com"],

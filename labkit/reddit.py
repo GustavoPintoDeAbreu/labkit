@@ -523,7 +523,8 @@ def fetch_post(url: str, *, user_agent: str, comments: int = 8,                 
             return read_post_via_chrome(path or url, comments)
         except RedditError as why:
             chrome_why = why
-            log.info("reddit: Chrome could not read %s (%s); trying the feeds", url, why)
+            level = logging.WARNING if "could not read the page" in str(why) else logging.INFO
+            log.log(level, "reddit: Chrome could not read %s (%s); trying the feeds", url, why)
     try:
         return rss.post(url, comments)
     except RedditBlocked as blocked:
@@ -704,7 +705,8 @@ def read_page_via_chrome(url: str, *, client: httpx.Client | None = None,
     finally:
         if client is None:
             http.close()
-    out = (result.get("structuredContent") or {}).get("result") or {}
+    sc = result.get("structuredContent") or {}
+    out = sc["result"] if isinstance(sc.get("result"), dict) else sc
     if out.get("status") != "done" or not out.get("text"):
         raise PostUnreadable(f"lab-browser could not read the page: "
                              f"{out.get('answer') or out.get('status') or 'no answer'}")
@@ -865,7 +867,9 @@ def _chrome_then_feeds(what: str, browser: bool, chrome: Callable[[], Any], feed
             return chrome()
         except RedditError as why:
             chrome_why = why
-            log.info("reddit: Chrome could not read %s (%s); trying the feeds", what, why)
+            msg = str(why)
+            level = logging.WARNING if "could not read the page" in msg else logging.INFO
+            log.log(level, "reddit: Chrome could not read %s (%s); trying the feeds", what, why)
     try:
         return feeds()
     except RedditBlocked as blocked:
