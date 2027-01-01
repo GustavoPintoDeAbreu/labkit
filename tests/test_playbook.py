@@ -59,7 +59,13 @@ def test_pccomponentes_row_records_the_block():
     assert "PCComponentes climb, Dec 2026" in row[2]
     assert "not recorded" in row[2]
     assert "skips Patchright" not in row[2]
-    assert row[3] == "2026-12-23"
+    # 2026-12-28: the search page reads on rung 1, and only with a browser User-Agent
+    assert "2026-12-28" in row[1] and "User-Agent" in row[1]
+    assert "without a User-Agent" in row[1] and "with one" in row[1]
+    assert "the search page reads on rung 1" in row[2]
+    assert "86 KB" in row[2] and "1.5 s" in row[2]
+    assert "__staticRouterHydrationData" in row[2]
+    assert row[3] == "2026-12-28"
 
 
 def _pcc_climb_note(text: str) -> str:
@@ -99,7 +105,10 @@ def test_idealista_row_records_the_block():
     assert "BROWSER_RETRY_PAUSE_S" in row[2]
     assert "105 KB" in row[2]
     assert "10 passes" in row[2]
-    assert row[3] == "2026-12-20"
+    # 2026-12-28: the wall is named, so the Cloudflare-or-DataDome guess is gone
+    assert "not identified" not in row[1]
+    assert "cf-mitigated: challenge" in row[1]
+    assert row[3] == "2026-12-28"
 
 
 def _idealista_climb_note(text: str) -> str:
